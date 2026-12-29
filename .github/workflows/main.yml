@@ -1,4 +1,4 @@
-name: Run WireGuard Test
+name: WireGuard Runner Check
 
 on:
   workflow_dispatch:
@@ -13,9 +13,9 @@ jobs:
         run: |
           set -e
           sudo apt-get update -y
-          sudo apt-get install -y wireguard wireguard-tools iproute2 iptables curl
+          sudo apt-get install -y wireguard wireguard-tools iproute2 iptables curl qrencode
 
-      - name: Generate Keys and Configure Server
+      - name: Configure and start WireGuard
         run: |
           set -e
           WORKDIR="$HOME/wg-temp"
@@ -47,13 +47,11 @@ jobs:
           EOF
 
           sudo chmod 600 /etc/wireguard/wg0.conf
-
           sudo sysctl -w net.ipv4.ip_forward=1
           sudo wg-quick up wg0
           sudo wg show
 
-          echo "========== CLIENT CONFIG =========="
-          cat <<EOF
+          cat <<EOF > "$WORKDIR/client.conf"
           [Interface]
           PrivateKey = ${CLIENT_PRIV}
           Address = 10.66.66.2/32
@@ -65,9 +63,14 @@ jobs:
           AllowedIPs = 0.0.0.0/0
           PersistentKeepalive = 25
           EOF
+
+          echo "========== CLIENT CONFIG =========="
+          cat "$WORKDIR/client.conf"
+          echo "========== QR CODE ================"
+          qrencode -t ansiutf8 < "$WORKDIR/client.conf"
           echo "==================================="
 
-      - name: Keep Alive (6 Hours Max)
+      - name: Hold session
         run: |
-          echo "WireGuard is running. Press Cancel to stop."
+          echo "Listening on UDP 51820 until timeout or cancel."
           sleep 21600
