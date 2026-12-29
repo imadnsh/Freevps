@@ -1,37 +1,39 @@
 name: Run WireGuard Test
 
 on:
-  workflow_dispatch: # تشغيل يدوي فقط
+  workflow_dispatch:
 
 jobs:
   wireguard:
     runs-on: ubuntu-latest
-    timeout-minutes: 360 # حد أقصى 6 ساعات
+    timeout-minutes: 360
 
     steps:
       - name: Install WireGuard and tools
         run: |
+          set -e
           sudo apt-get update -y
-          sudo apt-get install -y wireguard wireguard-tools iproute2 curl qrencode
+          sudo apt-get install -y wireguard wireguard-tools iproute2 iptables curl
 
       - name: Generate Keys and Configure Server
         run: |
+          set -e
+          WORKDIR="$HOME/wg-temp"
+          mkdir -p "$WORKDIR"
+          cd "$WORKDIR"
+
+          wg genkey | tee server_private.key | wg pubkey > server_public.key
+          wg genkey | tee client_private.key | wg pubkey > client_public.key
+
+          SERVER_PRIV=$(cat server_private.key)
+          SERVER_PUB=$(cat server_public.key)
+          CLIENT_PRIV=$(cat client_private.key)
+          CLIENT_PUB=$(cat client_public.key)
+          PUBLIC_IP=$(curl -fsSL https://api.ipify.org || curl -fsSL https://ifconfig.me)
+          IFACE=$(ip route | grep '^default' | awk '{print $5}' | head -n1)
+
           sudo mkdir -p /etc/wireguard
-          cd /etc/wireguard
-
-          # توليد مفاتيح الخادم والعميل
-          wg genkey | sudo tee server_private.key | wg pubkey | sudo tee server_public.key
-          wg genkey | sudo tee client_private.key | wg pubkey | sudo tee client_public.key
-
-          SERVER_PRIV=$(sudo cat server_private.key)
-          SERVER_PUB=$(sudo cat server_public.key)
-          CLIENT_PRIV=$(sudo cat client_private.key)
-          CLIENT_PUB=$(sudo cat client_public.key)
-          PUBLIC_IP=$(curl -s https://api.ipify.org)
-          IFACE=$(ip route | grep default | awk '{print $5}' | head -n1)
-
-          # إنشاء ملف إعداد الخادم
-          cat <<EOF | sudo tee /etc/wireguard/wg0.conf
+          sudo tee /etc/wireguard/wg0.conf > /dev/null <<EOF
           [Interface]
           Address = 10.66.66.1/24
           ListenPort = 51820
@@ -44,14 +46,12 @@ jobs:
           AllowedIPs = 10.66.66.2/32
           EOF
 
-          # تفعيل توجيه الحزم
-          sudo sysctl -w net.ipv4.ip_forward=1
+          sudo chmod 600 /etc/wireguard/wg0.conf
 
-          # تشغيل WireGuard
+          sudo sysctl -w net.ipv4.ip_forward=1
           sudo wg-quick up wg0
           sudo wg show
 
-          # طباعة إعداد العميل لتجربته على هاتفك/حاسوبك
           echo "========== CLIENT CONFIG =========="
           cat <<EOF
           [Interface]
